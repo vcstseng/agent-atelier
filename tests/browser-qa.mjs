@@ -4,14 +4,15 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_PACKAGE || 'C:/Program Files/WindowsApps/OpenAI.CodexPrimaryRuntime.v26-1112-737-0_26.1112.737.0_x64__3k8sg7r9htsxt/dependencies/node/node_modules/playwright');
-const server=spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:'4174'},stdio:['ignore','pipe','inherit']});
-await new Promise((resolve,reject)=>{server.stdout.once('data',resolve);server.once('error',reject);server.once('exit',code=>reject(Error(`server exited ${code}`)));});
+const server=process.env.QA_URL?null:spawn(process.execPath,['server.mjs'],{env:{...process.env,PORT:'4174'},stdio:['ignore','pipe','inherit']});
+if(server)await new Promise((resolve,reject)=>{server.stdout.once('data',resolve);server.once('error',reject);server.once('exit',code=>reject(Error(`server exited ${code}`)));});
 const browser=await chromium.launch({channel:'msedge',headless:true});
 const context=await browser.newContext({viewport:{width:1440,height:1050},permissions:['clipboard-read','clipboard-write']});
 const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
 await mkdir('test-results',{recursive:true});
 try{
- await page.goto('http://127.0.0.1:4174');await page.locator('#copy-button:enabled').waitFor();
+ await page.goto(process.env.QA_URL||'http://127.0.0.1:4174');await page.locator('#copy-button:enabled').waitFor();
+ assert.ok(await page.locator('#portrait').evaluate(img=>img.complete&&img.naturalWidth>0),'portrait loaded');
  assert.equal(await page.locator('.skill-row').count(),3);
  await page.locator('#task').fill('檢查這個構想 <script>alert(1)</script>');
  await page.locator('#preview-button').click();const prompt=await page.locator('#reading-content .full-prompt').textContent();assert.ok(prompt.includes('<script>alert(1)</script>'));await page.locator('#reading-dialog .close-dialog').click();
@@ -28,4 +29,4 @@ try{
  await page.setViewportSize({width:390,height:844});await page.screenshot({path:'test-results/mobile.png',fullPage:true});
  await page.locator('#add-more').click();await page.locator('#skill-search').fill('');await page.locator('[data-group="life"]').click();assert.ok(await page.locator('.library-skill').count()>0);await page.locator('#skill-search').fill('nothing-matches-123');assert.equal(await page.locator('.library-skill').count(),0);await page.locator('#skill-search').blur();await page.keyboard.press('Escape');await page.locator('#skill-dialog').waitFor({state:'hidden'});
  assert.deepEqual(errors,[]);console.log('Browser QA passed: full copy/export parity, 130 skills, dependency, reorder, reset, search, soft-skill filter, 5 widths, dialogs, no page errors.');
-}finally{await browser.close();server.kill();}
+}finally{await browser.close();server?.kill();}

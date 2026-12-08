@@ -58,4 +58,12 @@ The browser test owns and stops its local server on port 4174. It checks copy an
 
 The imported `grill-me` / `grilling` instructions originate from Matt Pocock's skills repository; original source URLs and origin labels are retained in the snapshot. Other instructions retain the project's source and status metadata. No blanket license is applied to third-party material; review upstream terms before redistribution. This repository is initially private.
 
-This prototype does not provide an AI chat runtime, persistent evolving-agent memory, multi-character browsing, or GitHub Pages deployment.
+This prototype does not provide an AI chat runtime, persistent evolving-agent memory, or multi-character browsing.
+
+## Public website
+
+https://vcstseng.github.io/agent-atelier/
+
+GitHub Actions tests and publishes on pushes to `main`. Only the website files, assets and scoped data are included in the deployment; source scripts, tests and repository metadata are excluded. See `.github/workflows/pages.yml`.
+
+For live browser QA, set `QA_URL` to the deployed website before running `tests/browser-qa.mjs`. The test then skips the local preview server.
