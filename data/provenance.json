@@ -1,0 +1,8 @@
+{
+  "release": "v0.2.1",
+  "agent": "marie-curie",
+  "agentCoreSha256": "0e2d3f7f793ed8f862298ba1154d97429564b4c4231bd0d050fc72a65859403d",
+  "skills": 130,
+  "scope": "One persona; full selectable skill pool; no private user or agent memory.",
+  "baselineUnmodified": true
+}
