@@ -56,7 +56,7 @@ The browser test owns and stops its local server on port 4174. It checks copy an
 
 ## Attribution
 
-The imported `grill-me` / `grilling` instructions originate from Matt Pocock's skills repository; original source URLs and origin labels are retained in the snapshot. Other instructions retain the project's source and status metadata. No blanket license is applied to third-party material; review upstream terms before redistribution. This repository is initially private.
+The imported `grill-me` / `grilling` instructions originate from Matt Pocock's skills repository; original source URLs and origin labels are retained in the snapshot. Other instructions retain the project's source and status metadata. No blanket license is applied to third-party material; review upstream terms before redistribution. This repository is public at the owner's request.
 
 This prototype does not provide an AI chat runtime, persistent evolving-agent memory, or multi-character browsing.
 

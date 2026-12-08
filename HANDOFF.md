@@ -20,6 +20,10 @@ The frozen source release at `D:\skills\releases\v0.2.1` stays unchanged. Never 
 
 Pushes to `main` run tests and deploy through `.github/workflows/pages.yml`. Only a static file allowlist is published. No API keys are required. Use `gh run list` / `gh run view` to diagnose failed deployments.
 
+## Verified publication — 2026-12-08
+
+GitHub Pages deployment succeeded: https://github.com/vcstseng/agent-atelier/actions/runs/48052654600 . Live browser QA passed against https://vcstseng.github.io/agent-atelier/ : portrait loaded, 130 skill entries available, clipboard and TXT contents matched the full prompt, dependency expansion/reordering/reset/search/filter/dialog behavior passed, no page errors, and no horizontal overflow at all five tested widths. Seven composer tests also passed in GitHub Actions. Browser screenshots are local only in `test-results/`.
+
 ## Suggested next work
 
 1. Let the user try the deployed one-character experience and collect concrete UI feedback.
