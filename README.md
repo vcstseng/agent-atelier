@@ -1,69 +1,60 @@
-# Agent Atelier — Character Studio
+# Agent Atelier
 
-A working single-character prototype based on the approved black-and-white / lime editorial design. Nadia is an original fictional character with a method inspired by Marie Curie, backed by the frozen v0.2.1 library's `marie-curie` persona. Her AI-generated portrait is not a historical likeness.
+Explore108 human-inspired minds, equip132 reusable skills, and take your prompt with you. The black-and-white / lime studio preserves each character's original decision-making core.
+
+**Public website:** https://vcstseng.github.io/agent-atelier/
+
+The public site supports browsing, search, three quick-start presets, skill selection/reordering, source records, complete prompt copying and TXT/configuration export. It does not call a model or store private conversations.
 
 ## Run locally
 
-Requires Node.js 20 or later. No installation or API key needed.
+Requires Node.js20+ and Python3.10+, available as `python` on PATH. No dependency installation or API key is needed.
 
-```sh
+```powershell
 npm start
 ```
 
-Open http://127.0.0.1:4173. To use another port, set `PORT`. This is a static browser application; `server.mjs` is a local preview server. HTML, CSS, modules, assets and data can also be served from a static host, including a subdirectory.
+Open http://127.0.0.1:4173 and choose **本地對話與記憶**. If needed, set `PORT` or `PYTHON` before starting. The server binds only to127.0.0.1.
 
-## Working features
+1. Select a mind and skills, then write your message.
+2. Prepare the turn and copy its instructions into an AI you can already use.
+3. Paste that AI's actual answer back, save it, and continue.
+4. Use **記憶與經驗** to explicitly save a preference, correct/delete it, or review conditional experiences.
 
-- One character, full original persona core and operating loop.
-- Searchable pool of 130 real skills, grouped filters and instruction disclosure.
-- Add/remove skills; reorder with arrow buttons or drag.
-- Optional task, full prompt preview, clipboard copy and TXT export.
-- Dependency expansion (`grill-me` includes `grilling`), alias resolution and deduplication.
-- Export configuration as JSON; no configuration import in this version.
-- Responsive desktop/tablet/mobile layout; keyboard controls and native dialogs.
+This is a manual model bridge. Preparing a prompt does not execute a model. Imported answers are labelled as responses; the application cannot verify which external model actually produced a pasted answer. The real model identifier and token use remainUNKNOWN when unavailable.
 
-The Nadia display name is a visual identity. Export deliberately preserves the source persona's name and core unchanged. Changing the skill mix does not rewrite the core.
+Confirmed memory is read on later turns; ordinary chat is not automatically turned into personal facts. Candidate experiences stay inactive until explicit review and two distinct positive feedback results. Confirmed experiences can be retracted. None of this rewrites a character's core or trains a model in the background.
 
-All prompt composition happens in the browser. There are no model calls, external fonts, analytics, memory writes or account services. Tasks are not persisted. Exported prompts may require tools the receiving AI environment must provide. No claim is made that every combination has been behaviorally validated. Empty selection exports a routing index, not full instructions for all skills.
+## Local privacy boundary
 
-## Data and provenance
+- `.local-state/` contains private conversations, confirmed preferences and user-scoped experiences. It is ignored by Git and never included in the static deployment.
+- `.local-library/` contains an ignored, generated copy of the public definitions used by the Python composer. It contains no private memory.
+- Corrections/deletions conservatively clear old local session histories and derived experiences. Previously copied prompts or data held by another model provider must be removed separately.
+- This is a single-owner local application. The owner identifier is not login authentication. Files are not encrypted; do not expose this server to a network or treat it as a multi-user service.
+- The server restricts Host/Origin/custom request headers and serves an explicit static allowlist. It has no payment, publication or external messaging tools.
 
-`data/library.json` is a scoped snapshot: one persona, the shared public skill pool, support dependency, aliases and rules. No private memories or unrelated project files are included. `data/provenance.json` records the source version and persona-core hash. `data/marie-curie-reference.md` retains the source record. Historical references retain the release's review status; this UI project does not independently revalidate them.
+## Characters and evidence
 
-`export_library.py` can regenerate the snapshot from a compatible local release directory:
+The library contains108 persona definitions and132 selectable skills, plus a support dependency and aliases. Nadia remains an original AI-generated visual character inspired by Marie Curie's method. Other minds use typographic portraits rather than pretending to have historical likenesses.
 
-```sh
-python export_library.py PATH_TO_RELEASE
-```
-
-The frozen release is read only. Export writes only to this application directory. Running the website does not require that original directory or Python.
+Three quick starts use existing personas inspired by Cicely Saunders, Seneca and Zhuangzi. They are starting configurations, not professional qualifications. Only representative dialogues have been tried; all108 character cores resolve correctly, but this is not behavioral validation of every combination or evidence of clinical benefit.
 
 ## Validation
 
-```sh
+```powershell
 npm test
+npm run test:public
+npm run package:public
 ```
 
-Seven tests cover five exact-output comparisons with the frozen Python composer, all 130 skills, and missing/cyclic dependency failures.
+The28 tests cover20 exact Python/JavaScript prompt comparisons, all132 skills,108 character cores, dependency errors, local persisted turns, explicit memory confirmation, correction/deletion, conditional experience transitions and an exact public-package allowlist.
 
-Optional browser QA requires Playwright and installed Microsoft Edge. Set `PLAYWRIGHT_PACKAGE` to the local Playwright module directory if the bundled runtime is unavailable. Run from the repository root:
+Desktop browser interaction was checked on2026-12-16 with synthetic data: selection, confirmation before saving, memory in prepared prompts, clipboard, plain-text answer rendering, and reopening a saved conversation. A390px viewport check was interrupted by browser tooling timeouts; mobile device and complete keyboard-only verification remain pending. Responsive styles are implemented, but those pending checks are not counted as passed.
 
-```sh
-node --preserve-symlinks tests/browser-qa.mjs
-```
+Packaging creates a new `dist/` and refuses to overwrite an existing directory. Inspect or move an earlier generated directory before rebuilding. GitHub Actions builds from a clean checkout and deploys only the eight approved static files plus`.nojekyll`; runtime code, conversations and state are excluded.
 
-The browser test owns and stops its local server on port 4174. It checks copy and download contents, dependencies, ordering, reset, search, filters, dialogs, console errors and overflow at 320/390/768/1024/1440 pixels. Windows clipboard line endings are normalized for comparison. Screenshots are written to ignored `test-results/`.
+## Source and attribution
 
-## Attribution
+`data/library.json` is generated by `export_library.py` from the authorized public-definition working library. No memory directories or private review outputs are read. `data/provenance.json` records all persona core hashes. The imported `grill-me` / `grilling` instructions originate from Matt Pocock's skills repository; source URLs and origin labels are retained. No blanket license is imposed on third-party material.
 
-The imported `grill-me` / `grilling` instructions originate from Matt Pocock's skills repository; original source URLs and origin labels are retained in the snapshot. Other instructions retain the project's source and status metadata. No blanket license is applied to third-party material; review upstream terms before redistribution. This repository is public at the owner's request.
-
-This prototype does not provide an AI chat runtime, persistent evolving-agent memory, or multi-character browsing.
-
-## Public website
-
-https://vcstseng.github.io/agent-atelier/
-
-GitHub Actions tests and publishes on pushes to `main`. Only the website files, assets and scoped data are included in the deployment; source scripts, tests and repository metadata are excluded. See `.github/workflows/pages.yml`.
-
-For live browser QA, set `QA_URL` to the deployed website before running `tests/browser-qa.mjs`. The test then skips the local preview server.
+The local runtime adapter uses only the Python standard library. There is no analytics, cloud memory, hosted model subscription or automatic API connection.

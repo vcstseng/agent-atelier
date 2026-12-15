@@ -1,73 +1,56 @@
 import {compose} from './composer.mjs';
-const $ = id => document.getElementById(id);
-const defaults = ['evidence-map','playful-explore','perspective-shift'];
-let library, selected = [...defaults], current, group = 'all', dragging;
-const node = (tag, cls, text) => {const e=document.createElement(tag); if(cls)e.className=cls; if(text!==undefined)e.textContent=text; return e;};
-function notify(message){$('toast').textContent=message;}
-function read(title, content){$('reading-title').textContent=title; $('reading-content').replaceChildren(content); $('reading-dialog').showModal();}
-function fullPrompt(){const pre=node('pre','full-prompt',current.prompt);pre.tabIndex=0;read('Your portable prompt',pre);}
-function update(){
-  current=compose(library,selected,$('task').value);
-  $('selected-count').textContent=selected.length;
-  $('dialog-selected-count').textContent=`${selected.length} skills selected`;
-  $('preview-excerpt').textContent=library.agent.systemPrompt;
-  $('prompt-length').textContent=`${current.prompt.length.toLocaleString()} characters · 完整指令`;
-  const extra=current.loaded.filter(s=>!selected.includes(s));
-  $('dependency-note').textContent=extra.length?`＋${extra.length} 必要相依技能`:selected.length?'已載入技能全文':'尚未載入技能全文';
-  $('selected-skills').replaceChildren(...selected.map((slug,i)=>{
-    const s=library.skills.find(s=>s.slug===slug),li=node('li','skill-row');li.draggable=true;li.dataset.slug=slug;
-    li.append(node('span','drag-handle','⠿'),node('span','skill-name',s.name));
-    for(const [label,symbol,fn,disabled] of [
-      [`上移 ${s.name}`,'↑',()=>move(i,i-1),i===0],
-      [`下移 ${s.name}`,'↓',()=>move(i,i+1),i===selected.length-1],
-      [`移除 ${s.name}`,'×',()=>toggle(slug),false]
-    ]){const b=node('button',symbol==='×'?'':'move-button',symbol);b.setAttribute('aria-label',label);b.disabled=disabled;b.onclick=fn;li.append(b);}
-    li.ondragstart=e=>{dragging=i;li.classList.add('dragging');e.dataTransfer.setData('text/plain',slug);};
-    li.ondragend=()=>li.classList.remove('dragging');li.ondragover=e=>e.preventDefault();li.ondrop=e=>{e.preventDefault();if(Number.isInteger(dragging))move(dragging,i);dragging=undefined;};
-    return li;
-  }));
-  if(!selected.length)$('selected-skills').append(node('li','empty','尚未選技能。匯出將包含人物核心與用途索引；加入技能才會載入其完整指令。'));
-  renderSkills();
-}
-function move(from,to){if(to<0||to>=selected.length)return;selected.splice(to,0,...selected.splice(from,1));update();}
-function toggle(slug){selected=selected.includes(slug)?selected.filter(s=>s!==slug):[...selected,slug];update();}
-function matchesGroup(s){if(group==='all')return true;if(group==='life')return s.family==='soft'||['meaning-and-memory','play-and-delight','presence-and-attunement','ritual-and-transition','uncertainty-and-perspective'].includes(s.categoryId);if(group==='reason')return ['discovery','research','data','reasoning','knowledge'].includes(s.categoryId)&&s.family!=='soft';if(group==='create')return ['product','writing','visual'].includes(s.categoryId);return ['engineering','execution'].includes(s.categoryId);}
-function renderSkills(){
-  const q=$('skill-search').value.trim().toLowerCase();
-  const results=library.skills.filter(s=>matchesGroup(s)&&`${s.name} ${s.slug} ${s.description} ${s.category}`.toLowerCase().includes(q));
-  $('skill-results-count').textContent=`${results.length} / ${library.skills.length} skills`;
-  $('skill-results').replaceChildren(...results.map(s=>{
-    const row=node('article','library-skill'),info=node('div'),title=node('h3','',s.name);title.append(node('span','slug',s.slug));info.append(title,node('p','',s.description));
-    const details=node('details');const summary=node('summary','','Read instructions');const pre=node('pre','full-prompt',s.instruction);details.append(summary,pre);info.append(details);
-    const on=selected.includes(s.slug),button=node('button',on?'is-selected':'',on?'Added ✓':'+ Add');button.setAttribute('aria-label',`${on?'移除':'加入'} ${s.name}`);button.setAttribute('aria-pressed',String(on));button.onclick=()=>toggle(s.slug);row.append(info,button);return row;
-  }));
-  if(!results.length)$('skill-results').append(node('p','empty','沒有符合的技能，試試其他關鍵字或分類。'));
-}
-function download(content,name,type){const url=URL.createObjectURL(new Blob([content],{type}));const a=node('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function openLibrary(){$('skill-dialog').showModal();$('skill-search').focus();}
+const $=id=>document.getElementById(id), el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
+const defaults=['evidence-map','playful-explore','perspective-shift'];
+let library,agent='marie-curie',selected=[...defaults],current,group='all',pending=null,session=null,lastTurn=null,local=false,editing=null,busy=false;
+const startupActions=[...document.querySelectorAll('[data-export]'),...['copy-button','preview-button','download-config','source-button','reset-button','add-skill','add-more','mode-compose','mode-local'].map($)];
+startupActions.forEach(b=>b.disabled=true);
+const person=()=>library.agents.find(a=>a.slug===agent), name=a=>a.slug==='marie-curie'?'Nadia':a.name;
+function notify(s){$('toast').textContent=s;}
+function readableError(e){return String(e.message).replace('Need at least two distinct explicit positive feedback results','需要至少兩次不同回合的正向回饋，才能確認經驗。').replace('Another write is active; stale lock requires operator inspection','本機正在保存資料，請稍後重試。');}
+function read(title,content){$('reading-title').textContent=title;$('reading-content').replaceChildren(content);$('reading-dialog').showModal();}
+function canChange(){if(pending){notify('先保存或取消目前這一輪，再更換人物或技能。');return false;}return true;}
+async function api(action,data={}){const r=await fetch(`./api/${action}`,{method:'POST',headers:{'Content-Type':'application/json','X-Atelier-Local':'1'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||'本機操作失敗');return result;}
+async function attempt(fn,target='toast'){if(busy)return;busy=true;document.body.classList.add('is-busy');try{await fn();}catch(e){$(target).textContent=readableError(e);}finally{busy=false;document.body.classList.remove('is-busy');}}
+async function copyText(s){try{await navigator.clipboard.writeText(s);notify('已複製。');}catch{read('手動複製指令',el('pre','full-prompt',s));}}
+function download(s,file,type){const url=URL.createObjectURL(new Blob([s],{type}));const a=el('a');a.href=url;a.download=file;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function renderCharacters(){const q=$('character-search').value.trim().toLowerCase(),category=$('character-category').value;const found=library.agents.filter(a=>(category==='all'||a.categoryId===category)&&`${a.name} ${a.inspiration} ${a.slug} ${a.description} ${a.slug==='marie-curie'?'Nadia':''}`.toLowerCase().includes(q));$('character-count').textContent=`${found.length} / ${library.agents.length} minds`;$('character-list').replaceChildren(...found.map(a=>{const b=el('button',`character-row ${a.slug===agent?'selected':''}`);b.setAttribute('aria-pressed',String(a.slug===agent));b.dataset.agent=a.slug;b.append(el('span','character-number',String(library.agents.indexOf(a)+1).padStart(2,'0')),el('strong','',name(a)),el('span','character-origin',a.inspiration));b.onclick=()=>choose(a.slug);return b;}));if(!found.length)$('character-list').append(el('p','empty','沒有符合的人物，試試其他名字或領域。'));}
+function choose(slug,skills){if(!canChange())return;agent=slug;if(skills)selected=[...skills];session=null;lastTurn=null;$('conversation').replaceChildren();$('session-select').value='';$('feedback-panel').hidden=true;update();if(local)refreshSessions();}
+function update(){current=compose(library,selected,$('task').value,agent);const p=person(),photo=agent==='marie-curie';$('stage-name').textContent=name(p);$('stage-inspiration').textContent=p.inspiration;$('stage-category').textContent=p.category||'HUMAN-INSPIRED MIND';$('stage-number').textContent=`${String(library.agents.indexOf(p)+1).padStart(2,'0')} / ${library.agents.length}`;$('portrait').hidden=!photo;$('letter-portrait').hidden=photo;$('portrait-frame').classList.toggle('typographic',!photo);$('letter-portrait').textContent=p.inspiration.replace(/[^\p{L}]/gu,'').slice(0,2);$('portrait-note').textContent=photo?'ORIGINAL CHARACTER / AI PORTRAIT':'HUMAN-INSPIRED METHOD / TYPOGRAPHIC PORTRAIT';$('selected-monogram').textContent=photo?'MC':p.inspiration.slice(0,2);$('selected-name').textContent=name(p);$('selected-inspiration').textContent=`Inspired by ${p.inspiration}`;
+ const loop=p.operatingLoop||{};$('notices').textContent=loop.track?.join('、')||p.description;$('questions').textContent=loop.next||p.description;$('reconsiders').textContent=loop.update||'依實際回應修正理解，不預設結果。';$('preview-excerpt').textContent=p.systemPrompt;$('selected-count').textContent=selected.length;$('dialog-selected-count').textContent=`${selected.length} skills selected`;$('prompt-length').textContent=`${current.prompt.length.toLocaleString()} characters`;$('dependency-note').textContent=`${current.loaded.length} 完整技能載入`;
+ $('selected-skills').replaceChildren(...selected.map((slug,i)=>{const s=library.skills.find(s=>s.slug===slug),row=el('li','skill-row');row.append(el('span','drag-handle','⠿'),el('span','skill-name',s.name));for(const [label,symbol,fn,disabled] of [[`上移 ${s.name}`,'↑',()=>move(i,-1),i===0],[`下移 ${s.name}`,'↓',()=>move(i,1),i===selected.length-1],[`移除 ${s.name}`,'×',()=>toggle(slug),false]]){const b=el('button',symbol==='×'?'':'move-button',symbol);b.setAttribute('aria-label',label);b.disabled=disabled;b.onclick=fn;row.append(b);}return row;}));if(!selected.length)$('selected-skills').append(el('li','empty','尚未選技能，匯出會保留人物核心與技能用途索引。'));renderCharacters();renderSkills();}
+function move(i,d){if(!canChange()||i+d<0||i+d>=selected.length)return;[selected[i],selected[i+d]]=[selected[i+d],selected[i]];update();}
+function toggle(slug){if(!canChange())return;selected=selected.includes(slug)?selected.filter(x=>x!==slug):[...selected,slug];update();}
+function matchGroup(s){if(group==='all')return true;if(group==='life')return s.family==='soft';if(group==='reason')return ['discovery','research','data','reasoning','knowledge'].includes(s.categoryId);if(group==='create')return ['product','writing','visual'].includes(s.categoryId);return ['engineering','execution'].includes(s.categoryId);}
+function renderSkills(){const q=$('skill-search').value.trim().toLowerCase();const rows=library.skills.filter(s=>matchGroup(s)&&`${s.name} ${s.slug} ${s.description}`.toLowerCase().includes(q));$('skill-results-count').textContent=`${rows.length} / ${library.skills.length} skills`;$('skill-results').replaceChildren(...rows.map(s=>{const row=el('article','library-skill'),info=el('div'),h=el('h3','',s.name);h.append(el('span','slug',s.slug));info.append(h,el('p','',s.description));const details=el('details');details.append(el('summary','','Read instructions'),el('pre','full-prompt',s.instruction));info.append(details);const on=selected.includes(s.slug),b=el('button',on?'is-selected':'',on?'Added ✓':'+ Add');b.setAttribute('aria-label',`${on?'移除':'加入'} ${s.name}`);b.setAttribute('aria-pressed',String(on));b.onclick=()=>toggle(s.slug);row.append(info,b);return row;}));if(!rows.length)$('skill-results').append(el('p','empty','沒有符合的技能。'));}
+function showMessage(role,text){const row=el('article',`message ${role}`);row.append(el('span','small-label',role==='user'?'YOU':'AI RESPONSE'),el('p','',text));$('conversation').append(row);}
+function syncPending(){const has=!!pending;$('pending-panel').hidden=!has;$('prepare-button').disabled=has;$('message').disabled=has;$('new-session').disabled=has;if(has)$('memory-used').textContent=`這輪載入 ${pending.memoryUsed.length} 條已確認記憶／經驗。複製指令時也會包含這些內容。`;}
+async function refreshSessions(){const data=await api('inspect');$('session-select').replaceChildren(new Option('新的對話',''),...data.sessions.map(s=>new Option(`${library.agents.find(a=>a.slug===s.agent)?.inspiration||s.agent} · ${s.turnCount} 輪${s.pending?' · 待回覆':''}`,s.id)));$('session-select').value=session||'';return data;}
+async function openSession(id){pending=null;session=id||null;lastTurn=null;$('conversation').replaceChildren();if(id){const s=await api('session',{session:id});agent=s.agent;selected=s.skills;update();for(const t of s.turns){showMessage('user',t.user);showMessage('assistant',t.reply);lastTurn=t.id;}if(s.pending){notify('這段對話有尚未保存的回覆，請先取消待回覆輪次後重新準備。');$('cancel-turn').hidden=false;pending={runId:s.pending.runId,memoryUsed:[],recovered:true};}}$('feedback-panel').hidden=!lastTurn;syncPending();if(pending?.recovered)$('copy-turn').disabled=$('commit-button').disabled=true;else $('copy-turn').disabled=$('commit-button').disabled=false;}
+async function renderMemory(){const d=await refreshSessions();$('memory-list').replaceChildren(...d.facts.map(f=>{const row=el('article','memory-record');row.append(el('p','',f.content),el('span','small-label',`已確認 · 第 ${f.revision} 版`));const edit=el('button','text-link','更正'),del=el('button','text-link','刪除');edit.onclick=()=>{editing=f.id;$('memory-content').value=f.content;$('memory-confirmed').checked=false;$('memory-sensitive').checked=f.sensitive;$('save-memory').textContent='保存更正';$('cancel-edit').hidden=false;};del.onclick=()=>attempt(async()=>{if(!confirm('刪除這條記憶，並清空本機舊對話與衍生經驗？已匯出的內容需另外刪除。'))return;await api('forget',{id:f.id});await clearAfterMemoryChange();$('memory-status').textContent='已刪除本機記憶，舊對話與衍生經驗已清除。';},'memory-status');row.append(edit,del);return row;}));if(!d.facts.length)$('memory-list').append(el('p','small-hint','還沒有長期記憶。對話不會自動變成個人標籤。'));
+ $('experience-list').replaceChildren(...d.experiences.filter(e=>e.agent===agent).map(e=>{const row=el('article','memory-record');row.append(el('p','',e.content),el('span','small-label',`${({candidate:'候選',confirmed:'已確認',retracted:'已撤回'})[e.status]} · ${e.evidence.length} 個來源回合`));if(e.status==='candidate'){const b=el('button','text-link','確認為可再試的方法');b.onclick=()=>attempt(async()=>{await api('promote',{id:e.id});await renderMemory();$('memory-status').textContent='已確認，後續對話會在適用時參考。';},'memory-status');row.append(b);}if(e.status!=='retracted'){const b=el('button','text-link','撤回');b.onclick=()=>attempt(async()=>{await api('retract',{id:e.id});await clearAfterMemoryChange();$('memory-status').textContent='已撤回，後續不再載入。';},'memory-status');row.append(b);}return row;}));}
+function cancelEdit(){editing=null;$('memory-content').value='';$('memory-confirmed').checked=false;$('memory-sensitive').checked=false;$('save-memory').textContent='保存記憶';$('cancel-edit').hidden=true;}
+async function clearAfterMemoryChange(){pending=null;session=null;lastTurn=null;$('conversation').replaceChildren();$('feedback-panel').hidden=true;syncPending();cancelEdit();await renderMemory();}
 document.querySelectorAll('.close-dialog').forEach(b=>b.onclick=()=>b.closest('dialog').close());
-const actions=[...document.querySelectorAll('[data-export]'),$('copy-button'),$('preview-button'),$('add-skill'),$('add-more'),$('download-config'),$('source-button'),$('reset-button')];
-actions.forEach(b=>b.disabled=true);
-try{
-  const response=await fetch('./data/library.json');if(!response.ok)throw Error(`HTTP ${response.status}`);library=await response.json();
-  update();actions.forEach(b=>b.disabled=false);$('library-count').textContent=library.skills.length;
-  $('task').addEventListener('input',update);$('skill-search').addEventListener('input',renderSkills);
-  $('skill-filters').onclick=e=>{const button=e.target.closest('[data-group]');if(!button)return;group=button.dataset.group;document.querySelectorAll('[data-group]').forEach(b=>{b.classList.toggle('active',b===button);b.setAttribute('aria-pressed',String(b===button));});renderSkills();};
-  $('add-skill').onclick=$('add-more').onclick=openLibrary;
-  $('preview-button').onclick=fullPrompt;
-  $('copy-button').onclick=async()=>{try{await navigator.clipboard.writeText(current.prompt);notify('完整 prompt 已複製。');}catch{notify('瀏覽器未允許複製，請在完整指令視窗手動選取，或匯出 .txt。');fullPrompt();}};
-  document.querySelectorAll('[data-export]').forEach(b=>b.onclick=()=>{download(current.prompt,'nadia-portable-prompt.txt','text/plain;charset=utf-8');notify('已匯出完整 prompt，含必要相依技能。');});
-  $('download-config').onclick=()=>download(JSON.stringify({schemaVersion:1,libraryVersion:library.version,character:'nadia',agent:library.agent.slug,selectedSkills:selected,task:$('task').value},null,2),'nadia-configuration.json','application/json');
-  $('reset-button').onclick=()=>{selected=[...defaults];$('task').value='';update();notify('已恢復預設技能。');};
-  $('source-button').onclick=()=>{
-    const p=library.agent,section=node('section','reading-section');
-    section.append(node('h3','','Historical inspiration'),node('p','',p.sourceBasis),node('h3','','Design adaptation'),node('p','',p.designAdaptation),node('h3','','Working loop'),node('p','',p.operatingLoop.instruction),node('h3','','Library reference'));
-    for(const source of p.sources){const link=node('a','',source.title);link.href=source.url;link.target='_blank';link.rel='noopener noreferrer';section.append(link);}
-    section.append(node('p','',`來源檢視狀態：${p.sourceStatus}。此處沿用已凍結資料的來源紀錄，未宣稱重新驗證史料。`));
-    const ref=node('a','','Read original reference record ↗');ref.href='data/marie-curie-reference.md';ref.target='_blank';ref.rel='noopener';section.append(ref);read('The mind behind Nadia',section);
-  };
-  $('nadia-select').onclick=()=>document.querySelector('.character-stage').scrollIntoView({block:'start'});
-  $('character-search').oninput=()=>{const q=$('character-search').value.trim().toLowerCase();const match=['nadia','marie curie','瑪麗','居禮','science'].some(s=>s.includes(q));$('nadia-select').hidden=!match;$('no-character').hidden=match;};
-  for(const id of ['all-characters','science-filter'])$(id).onclick=()=>{for(const other of ['all-characters','science-filter']){$(other).classList.toggle('active',other===id);$(other).setAttribute('aria-pressed',String(other===id));}};
-}catch(error){$('preview-excerpt').classList.add('loading-error');$('preview-excerpt').textContent=`技能資料載入失敗，請重新整理頁面。${error.message}`;notify('尚未載入資料，無法匯出。');console.error(error);}
-$('about-button').onclick=()=>{const section=node('section','reading-section');section.append(node('h3','','A mind, not a mask.'),node('p','','Agent Atelier 將人物的判斷方法，與可自由配置的技能結合。這一版只有一位角色：Nadia。她的思考核心來自 v0.2.1 資料庫的瑪麗・居禮啟發 agent；名字、形象與年齡是原創設定，肖像由 AI 生成。'),node('h3','','Take the method with you.'),node('p','','選擇的技能會載入完整指令，必要相依技能自動展開。複製或下載後，交給有相應工具的 AI 使用。網站本身不執行模型、不儲存個人記憶，也不會把輸入傳到伺服器。'),node('p','','更換技能不會修改已凍結的人物核心。此試作版未宣稱所有組合都經過行為驗證。'));read('About Agent Atelier',section);};
+try{const r=await fetch('./data/library.json');if(!r.ok)throw Error('人物與技能資料載入失敗');library=await r.json();update();$('library-count').textContent=library.skills.length;$('agent-count').textContent=library.agents.length;
+ for(const [id,label] of new Map(library.agents.map(a=>[a.categoryId,a.category])))$('character-category').add(new Option(label,id));
+ $('presets').replaceChildren(...library.presets.map(p=>{const b=el('button','preset');b.append(el('span','',p.label),el('small','',library.agents.find(a=>a.slug===p.agent).inspiration),el('span','preset-arrow','↗'));b.onclick=()=>choose(p.agent,p.skills);return b;}));
+ $('character-search').oninput=renderCharacters;$('character-category').onchange=renderCharacters;$('task').oninput=update;$('skill-search').oninput=renderSkills;
+ $('skill-filters').onclick=e=>{const b=e.target.closest('[data-group]');if(!b)return;group=b.dataset.group;document.querySelectorAll('[data-group]').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b));});renderSkills();};
+ $('add-skill').onclick=$('add-more').onclick=()=>{$('skill-dialog').showModal();$('skill-search').focus();};$('preview-button').onclick=()=>read('Your portable prompt',el('pre','full-prompt',current.prompt));$('copy-button').onclick=()=>copyText(current.prompt);document.querySelectorAll('[data-export]').forEach(b=>b.onclick=()=>download(current.prompt,`${agent}-prompt.txt`,'text/plain;charset=utf-8'));
+ $('download-config').onclick=()=>download(JSON.stringify({schemaVersion:1,libraryVersion:library.version,agent,selectedSkills:selected,task:$('task').value},null,2),`${agent}-configuration.json`,'application/json');$('reset-button').onclick=()=>{if(!canChange())return;selected=[...defaults];$('task').value='';update();};
+ $('source-button').onclick=()=>{const p=person(),section=el('section','reading-section');for(const [h,t] of [['Historical inspiration',p.sourceBasis],['Design adaptation',p.designAdaptation],['Working loop',p.operatingLoop?.instruction],['Source status',p.sourceStatus]])section.append(el('h3','',h),el('p','',t||'未提供'));for(const s of p.sources||[]){if(!/^https?:\/\//i.test(s.url))continue;const a=el('a','',s.title);a.href=s.url;a.target='_blank';a.rel='noopener noreferrer';section.append(a,el('br'));}section.append(el('p','','沿用既有來源紀錄；不代表此UI重新驗證史料或人物完整人格。'));read(`The mind behind ${name(p)}`,section);};
+ $('about-button').onclick=()=>{const s=el('section','reading-section');s.append(el('h3','','A mind, not a mask.'),el('p','','108個人物啟發的原創方法，配上132個可選技能。人物核心保持原樣；只有部分代表情境做過實際試用，不保證每種組合都適合你。'),el('h3','','Your memory stays yours.'),el('p','','公開網站只在瀏覽器組合指令，不保存對話。啟動本機服務後，可以用手動模型橋接保存回答、管理確認記憶與經驗。沒有雲端模型呼叫、分析追蹤或自動人格改寫。Nadia肖像為AI生成的原創形象，其他人物以文字呈現。'));read('About Agent Atelier',s);};
+ for(const mode of ['compose','local'])$(`mode-${mode}`).onclick=()=>{for(const x of ['compose','local']){$(`${x}-panel`).hidden=x!==mode;$(`mode-${x}`).classList.toggle('active',x===mode);$(`mode-${x}`).setAttribute('aria-pressed',String(x===mode));}};
+ if(['127.0.0.1','localhost','[::1]'].includes(location.hostname)){try{const s=await api('status');local=s.mode==='local-bridge';}catch{local=false;}}
+ $('local-status').textContent=local?'● 已連接這台電腦 · 手動模型橋接':'○ 公開探索模式 · 私人內容不儲存在網站';$('local-controls').hidden=!local;$('local-unavailable').hidden=local;if(local)await refreshSessions();
+ $('new-session').onclick=()=>attempt(()=>openSession(''));$('session-select').onchange=()=>attempt(()=>openSession($('session-select').value));
+ $('prepare-button').onclick=()=>attempt(async()=>{if(!$('message').value.trim())throw Error('先寫下這輪想聊的內容。');pending=await api('prepare',{agent,skills:selected,message:$('message').value,session});session=pending.sessionId;showMessage('user',$('message').value);$('message').value='';$('feedback-panel').hidden=true;syncPending();await refreshSessions();notify('指令已備妥。複製到你使用的AI，再把回答貼回來。');});
+ $('copy-turn').onclick=()=>{if(!pending?.messages)return;copyText(pending.messages.map(m=>`## ${m.role.toUpperCase()}\n${m.content}`).join('\n\n'));};
+ $('cancel-turn').onclick=()=>attempt(async()=>{await api('abort',{session});pending=null;$('model-reply').value='';await openSession(session);await refreshSessions();notify('已取消待回覆輪次。');});
+ $('commit-button').onclick=()=>attempt(async()=>{if(!$('model-reply').value.trim())throw Error('先貼上AI的實際回答。');const r=await api('commit',{session,runId:pending.runId,reply:$('model-reply').value});lastTurn=r.turnId;showMessage('assistant',r.reply);pending=null;$('model-reply').value='';syncPending();$('feedback-panel').hidden=false;await refreshSessions();notify('回答已保存；下一輪會帶上這段對話。');});
+ for(const [id,helpful] of [['helpful',true],['not-helpful',false]])$(id).onclick=()=>attempt(async()=>{await api('feedback',{session,turn:lastTurn,helpful});notify('已保存你的回饋，沒有自動改寫人物或技能。');await openSession(session);});
+ $('memory-button').onclick=()=>{if(pending){notify('先保存或取消這一輪，再更動記憶，避免讓待回覆指令失效。');return;}return attempt(async()=>{await renderMemory();$('memory-dialog').showModal();});};$('cancel-edit').onclick=cancelEdit;
+ $('save-memory').onclick=()=>attempt(async()=>{if(!$('memory-confirmed').checked)throw Error('請先確認這是你想長期保存的內容。');if(editing&&!confirm('更正會清空本機舊對話與衍生經驗，避免舊資訊被重新讀取。要繼續嗎？'))return;await api('remember',{id:editing,content:$('memory-content').value,confirmed:true,sensitive:$('memory-sensitive').checked,permission:$('memory-sensitive').checked});if(editing)await clearAfterMemoryChange();else{cancelEdit();await renderMemory();} $('memory-status').textContent='已保存明確確認的記憶。';},'memory-status');
+ $('add-experience').onclick=()=>attempt(async()=>{await api('experience',{agent,content:$('experience-content').value});$('experience-content').value='';await renderMemory();$('memory-status').textContent='已存為候選，尚不會用於後續對話。';},'memory-status');
+ startupActions.forEach(b=>b.disabled=false);
+}catch(e){$('preview-excerpt').textContent=`載入失敗：${e.message}`;notify('請重新整理；資料未載入前無法組合指令。');}

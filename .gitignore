@@ -4,3 +4,8 @@ test-results/
 *.log
 .DS_Store
 .env*
+
+.local-state/
+.local-library/
+*.pyc
+__pycache__/

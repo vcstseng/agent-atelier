@@ -1,16 +1,14 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-const root = path.dirname(fileURLToPath(import.meta.url));
-const port = Number(process.env.PORT || 4173);
-const types = {'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.png':'image/png','.webp':'image/webp','.svg':'image/svg+xml','.md':'text/plain; charset=utf-8'};
-http.createServer(async (req, res) => {
-  try {
-    const requestPath = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
-    const file = path.resolve(root, '.' + (requestPath === '/' ? '/index.html' : requestPath));
-    if (!file.startsWith(root + path.sep) || requestPath.split('/').some(p => p.startsWith('.'))) { res.writeHead(403); return res.end(); }
-    const content = await fs.readFile(file);
-    res.writeHead(200, {'Content-Type':types[path.extname(file)] || 'application/octet-stream','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}); res.end(content);
-  } catch { res.writeHead(404); res.end('Not found'); }
-}).listen(port, '127.0.0.1', () => console.log(`Agent Atelier: http://127.0.0.1:${port}`));
+import {spawn} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+const root=path.dirname(fileURLToPath(import.meta.url));
+const staticFiles=new Set(['index.html','styles.css','app.mjs','composer.mjs','data/library.json','data/provenance.json','data/marie-curie-reference.md','assets/nadia.webp']);
+const actions=new Set(['status','inspect','session','prepare','commit','abort','remember','forget','feedback','experience','promote','retract']);
+const types={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.webp':'image/webp','.md':'text/plain; charset=utf-8'};
+const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"};
+function bridge(action,data){return new Promise((resolve,reject)=>{const child=spawn(process.env.PYTHON||'python',['-B',path.join(root,'runtime/web_bridge.py')],{cwd:root,windowsHide:true,env:process.env,stdio:['pipe','pipe','pipe']});let out='',err='',done=false;const timer=setTimeout(()=>{child.kill();reject(Error('本機處理逾時，請重試。'));},20000);child.stdout.setEncoding('utf8');child.stdout.on('data',x=>{out+=x;if(out.length>2_000_000)child.kill();});child.stderr.setEncoding('utf8');child.stderr.on('data',x=>{err+=x;});child.on('error',e=>{clearTimeout(timer);reject(Error('無法啟動Python，請確認已安裝Python 3.10以上版本。'));});child.on('close',()=>{clearTimeout(timer);try{const r=JSON.parse(out);if(!r.ok)reject(Error(r.error));else resolve(r.result);}catch{reject(Error('本機服務無法讀取資料，請查看啟動終端。'));}});child.stdin.end(JSON.stringify({action,data}));});}
+function body(req){return new Promise((resolve,reject)=>{let chunks=[],size=0,failed=false;req.on('data',x=>{size+=x.length;if(size>65536){if(!failed){failed=true;reject(Object.assign(Error('內容過長。'),{status:413}));}return;}chunks.push(x);});req.on('end',()=>{if(!failed)try{resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));}catch{reject(Object.assign(Error('需要有效的JSON內容。'),{status:400}));}});req.on('error',reject);});}
+export function createServer(){let queue=Promise.resolve();return http.createServer(async(req,res)=>{const send=(status,value)=>{res.writeHead(status,{...headers,'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value));};try{const host=req.headers.host||'',allowed=new Set([`127.0.0.1:${res.socket.localPort}`,`localhost:${res.socket.localPort}`]);if(!allowed.has(host))return send(403,{error:'只接受本機連線。'});const url=new URL(req.url,`http://${host}`);if(url.pathname.startsWith('/api/')){if(req.method!=='POST')return send(405,{error:'需要POST操作。'});if(req.headers['x-atelier-local']!=='1'||(req.headers.origin&&req.headers.origin!==`http://${host}`)||req.headers['sec-fetch-site']==='cross-site')return send(403,{error:'不接受其他網站發起的本機操作。'});if(!req.headers['content-type']?.startsWith('application/json'))return send(415,{error:'需要JSON內容。'});const action=url.pathname.slice(5);if(!actions.has(action))return send(404,{error:'找不到操作。'});const data=await body(req);const result=queue.then(()=>bridge(action,data));queue=result.catch(()=>{});try{return send(200,await result);}catch(e){return send(400,{error:e.message});}}if(!['GET','HEAD'].includes(req.method))return send(405,{error:'不支援此方法。'});const relative=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname).slice(1);if(!staticFiles.has(relative))return send(404,{error:'Not found'});const content=await fs.readFile(path.join(root,relative));res.writeHead(200,{...headers,'Content-Type':types[path.extname(relative)]||'application/octet-stream'});res.end(req.method==='HEAD'?undefined:content);}catch(e){send(e.status||400,{error:e.message||'Request failed'});}});}
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){const port=Number(process.env.PORT||4173);createServer().listen(port,'127.0.0.1',()=>console.log(`Agent Atelier: http://127.0.0.1:${port}`));}

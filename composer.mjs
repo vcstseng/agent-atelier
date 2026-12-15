@@ -19,8 +19,10 @@ export function resolveSkills(library, selected) {
   return ordered;
 }
 
-export function compose(library, selected = [], task = '') {
-  const person = library.agent, loop = person.operatingLoop;
+export function compose(library, selected = [], task = '', agentSlug = library.agent.slug) {
+  const person = (library.agents || [library.agent]).find(p => p.slug === agentSlug);
+  if (!person) throw new Error(`找不到人物：${agentSlug}`);
+  const loop = person.operatingLoop;
   const unique = [...new Set(selected)];
   const lines = [`# ${person.name} · ${person.inspiration}啟發`, '', '## 人物核心（保持原樣）', '', person.systemPrompt, ''];
   if (loop && !loop.inCore) lines.push('## 人物專屬運作循環', '', loop.instruction, '', '依結果更新本輪任務狀態。缺輸入、待觀察與已完成分開標示；已解問題不重問。迴路紀錄在本次對話中簡記即可，不需每輪輸出整張表。', '');

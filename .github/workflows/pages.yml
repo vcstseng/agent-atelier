@@ -21,13 +21,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: npm test
+      - run: npm run test:public
       - name: Package public website only
-        run: |
-          mkdir dist
-          cp index.html styles.css app.mjs composer.mjs dist/
-          cp -R assets data dist/
-          touch dist/.nojekyll
+        run: npm run package:public
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
