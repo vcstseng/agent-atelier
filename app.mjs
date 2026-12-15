@@ -8,7 +8,7 @@ const person=()=>library.agents.find(a=>a.slug===agent), name=a=>a.slug==='marie
 function notify(s){$('toast').textContent=s;}
 function readableError(e){return String(e.message).replace('Need at least two distinct explicit positive feedback results','需要至少兩次不同回合的正向回饋，才能確認經驗。').replace('Another write is active; stale lock requires operator inspection','本機正在保存資料，請稍後重試。');}
 function read(title,content){$('reading-title').textContent=title;$('reading-content').replaceChildren(content);$('reading-dialog').showModal();}
-function canChange(){if(pending){notify('先保存或取消目前這一輪，再更換人物或技能。');return false;}return true;}
+function canChange(){if(busy){notify('本機操作進行中，請稍候再更換。');return false;}if(pending){notify('先保存或取消目前這一輪，再更換人物或技能。');return false;}return true;}
 async function api(action,data={}){const r=await fetch(`./api/${action}`,{method:'POST',headers:{'Content-Type':'application/json','X-Atelier-Local':'1'},body:JSON.stringify(data)});const result=await r.json();if(!r.ok)throw Error(result.error||'本機操作失敗');return result;}
 async function attempt(fn,target='toast'){if(busy)return;busy=true;document.body.classList.add('is-busy');try{await fn();}catch(e){$(target).textContent=readableError(e);}finally{busy=false;document.body.classList.remove('is-busy');}}
 async function copyText(s){try{await navigator.clipboard.writeText(s);notify('已複製。');}catch{read('手動複製指令',el('pre','full-prompt',s));}}
@@ -43,7 +43,7 @@ try{const r=await fetch('./data/library.json');if(!r.ok)throw Error('人物與�
  for(const mode of ['compose','local'])$(`mode-${mode}`).onclick=()=>{for(const x of ['compose','local']){$(`${x}-panel`).hidden=x!==mode;$(`mode-${x}`).classList.toggle('active',x===mode);$(`mode-${x}`).setAttribute('aria-pressed',String(x===mode));}};
  if(['127.0.0.1','localhost','[::1]'].includes(location.hostname)){try{const s=await api('status');local=s.mode==='local-bridge';}catch{local=false;}}
  $('local-status').textContent=local?'● 已連接這台電腦 · 手動模型橋接':'○ 公開探索模式 · 私人內容不儲存在網站';$('local-controls').hidden=!local;$('local-unavailable').hidden=local;if(local)await refreshSessions();
- $('new-session').onclick=()=>attempt(()=>openSession(''));$('session-select').onchange=()=>attempt(()=>openSession($('session-select').value));
+ $('new-session').onclick=()=>attempt(()=>openSession(''));$('session-select').onchange=()=>{if(busy){$('session-select').value=session||'';return;}return attempt(()=>openSession($('session-select').value));};
  $('prepare-button').onclick=()=>attempt(async()=>{if(!$('message').value.trim())throw Error('先寫下這輪想聊的內容。');pending=await api('prepare',{agent,skills:selected,message:$('message').value,session});session=pending.sessionId;showMessage('user',$('message').value);$('message').value='';$('feedback-panel').hidden=true;syncPending();await refreshSessions();notify('指令已備妥。複製到你使用的AI，再把回答貼回來。');});
  $('copy-turn').onclick=()=>{if(!pending?.messages)return;copyText(pending.messages.map(m=>`## ${m.role.toUpperCase()}\n${m.content}`).join('\n\n'));};
  $('cancel-turn').onclick=()=>attempt(async()=>{await api('abort',{session});pending=null;$('model-reply').value='';await openSession(session);await refreshSessions();notify('已取消待回覆輪次。');});
