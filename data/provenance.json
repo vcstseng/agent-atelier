@@ -1,5 +1,5 @@
 {
-  "release": "v0.2.2-work",
+  "release": "v0.2.2",
   "agents": 108,
   "agentCoreSha256": {
     "galileo": "cc516947bb8d1fabe4ad1f6747296cb16083239b821e467cfccdd224d2466ce8",

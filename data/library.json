@@ -1,5 +1,5 @@
 {
-  "version": "0.2.2-work",
+  "version": "0.2.2",
   "agent": {
     "slug": "marie-curie",
     "name": "量測守門員",
