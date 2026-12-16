@@ -13,6 +13,8 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    env:
+      PYTHON: python3
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -21,7 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: npm run test:public
+      - run: npm test
+      - run: python3 -B runtime/test_repairs.py
       - name: Package public website only
         run: npm run package:public
       - uses: actions/configure-pages@v5
